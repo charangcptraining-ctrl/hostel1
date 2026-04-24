@@ -28,7 +28,7 @@ async function startServer() {
     console.log('Attempting to connect to MongoDB Atlas...');
     // Set global mongoose options
     mongoose.set('bufferCommands', true); // Re-enable buffering to allow small delays in connection
-    
+
     try {
       await mongoose.connect(MONGODB_URI, {
         serverSelectionTimeoutMS: 10000, // Increase timeout slightly
@@ -52,7 +52,7 @@ async function startServer() {
   // Middleware to ensure DB is connected
   app.use('/api', (req, res, next) => {
     if (mongoose.connection.readyState !== 1 && req.path !== '/health') {
-      return res.status(503).json({ 
+      return res.status(503).json({
         error: 'Database connection is not ready. Please try again in a few seconds.',
         details: 'Mongoose connection status: ' + mongoose.connection.readyState
       });
@@ -63,8 +63,8 @@ async function startServer() {
   // API Routes
   app.get('/api/health', (req, res) => {
     const isConnected = mongoose.connection.readyState === 1;
-    res.json({ 
-      status: 'ok', 
+    res.json({
+      status: 'ok',
       db: isConnected ? 'connected' : 'disconnected',
       error: isConnected ? null : 'Database not connected. Check your MONGODB_URI credentials and IP whitelist.'
     });
@@ -76,13 +76,13 @@ async function startServer() {
     try {
       const user: any = await User.findOne({ username });
       if (!user) return res.status(401).json({ error: 'Invalid credentials' });
-      
+
       const isMatch = await user.comparePassword(password);
       if (!isMatch) return res.status(401).json({ error: 'Invalid credentials' });
 
       // Verify that Staff/Resident record still exists and is active for the correct owner
       if (user.role === UserRole.STAFF) {
-        const staff = await Staff.findOne({ 
+        const staff = await Staff.findOne({
           email: user.email.toLowerCase().trim(),
           ownerId: user.ownerId
         });
@@ -95,7 +95,7 @@ async function startServer() {
           return res.status(401).json({ error: 'Your account is currently inactive. Please contact your owner.' });
         }
       } else if (user.role === UserRole.RESIDENT) {
-        const resident = await Resident.findOne({ 
+        const resident = await Resident.findOne({
           email: user.email.toLowerCase().trim(),
           ownerId: user.ownerId
         });
@@ -105,7 +105,7 @@ async function startServer() {
           return res.status(401).json({ error: 'Your account has been removed by the owner.' });
         }
       }
-      
+
       res.json(user);
     } catch (err) {
       res.status(500).json({ error: 'Login failed' });
@@ -125,11 +125,11 @@ async function startServer() {
   app.get('/api/users/:id', async (req, res) => {
     try {
       const id = req.params.id;
-      const user = await User.findOne({ 
+      const user = await User.findOne({
         $or: [
-          { id: id }, 
+          { id: id },
           { _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }
-        ] 
+        ]
       });
       if (!user) return res.status(404).json({ error: 'User not found' });
       res.json(user);
@@ -142,7 +142,7 @@ async function startServer() {
     try {
       console.log('Attempting to create user:', { ...req.body, password: '[MASKED]' });
       const userData = { ...req.body };
-      
+
       // If owner, set trial ends at 7 days from now
       if (userData.role === 'OWNER' && !userData.plan) {
         const trialEndDate = new Date();
@@ -157,8 +157,8 @@ async function startServer() {
       res.status(201).json(user);
     } catch (err: any) {
       console.error('❌ Error creating user:', err);
-      res.status(400).json({ 
-        error: 'Failed to create user', 
+      res.status(400).json({
+        error: 'Failed to create user',
         details: err.message,
         code: err.code // Useful for duplicate key errors (11000)
       });
@@ -216,10 +216,10 @@ async function startServer() {
       res.status(201).json(property);
     } catch (err: any) {
       console.error('❌ Error creating property:', err);
-      res.status(400).json({ 
-        error: 'Failed to create property', 
+      res.status(400).json({
+        error: 'Failed to create property',
         details: err.message,
-        errors: err.errors 
+        errors: err.errors
       });
     }
   });
@@ -243,31 +243,31 @@ async function startServer() {
     try {
       const id = req.params.id;
       const property = await Property.findOne({ $or: [{ id: id }, { _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }] });
-      
+
       if (property) {
         const propertyIdStr = property.id || property._id.toString();
-        
+
         // 1. Delete all associated units
         await Unit.deleteMany({ propertyId: propertyIdStr });
-        
+
         // 2. Delete all associated residents
         const residents = await Resident.find({ propertyId: propertyIdStr });
         for (const resident of residents) {
           if (resident.email) {
-            await User.findOneAndDelete({ 
-              email: resident.email.toLowerCase().trim(), 
+            await User.findOneAndDelete({
+              email: resident.email.toLowerCase().trim(),
               role: UserRole.RESIDENT,
               ownerId: resident.ownerId
             });
           }
         }
         await Resident.deleteMany({ propertyId: propertyIdStr });
-        
+
         // 3. Delete associated payments, complaints, expenses
         await Payment.deleteMany({ propertyId: propertyIdStr });
         await Complaint.deleteMany({ propertyId: propertyIdStr });
         await Expense.deleteMany({ propertyId: propertyIdStr });
-        
+
         // 4. Delete the property itself
         await Property.findByIdAndDelete(property._id);
       }
@@ -287,7 +287,7 @@ async function startServer() {
       // --- AUTO-INVOICING LOGIC ---
       const now = new Date();
       const monthYearId = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`; // YYYY-MM
-      
+
       const billableResidents = await Resident.find({
         ...filter,
         status: 'active',
@@ -300,24 +300,24 @@ async function startServer() {
       if (billableResidents.length > 0) {
         for (const resident of billableResidents as any[]) {
           if (now.getDate() >= resident.dueDate) {
-            const hasMonthDebit = resident.ledger?.some((l: any) => 
+            const hasMonthDebit = resident.ledger?.some((l: any) =>
               l.description.includes(now.toLocaleString('default', { month: 'long' })) && l.type === 'debit'
             );
 
             if (!hasMonthDebit) {
               resident.balance = (resident.balance || 0) + resident.rent;
               resident.lastAlertMonth = monthYearId;
-              
+
               if (!resident.ledger) resident.ledger = [];
               resident.ledger.push({
-                id: `BILL${Date.now()}${Math.floor(Math.random()*1000)}`,
+                id: `BILL${Date.now()}${Math.floor(Math.random() * 1000)}`,
                 date: new Date().toISOString().split('T')[0],
                 description: `Monthly Rent - ${now.toLocaleString('default', { month: 'long' })} ${now.getFullYear()}`,
                 amount: resident.rent,
                 type: 'debit',
                 status: 'pending'
               });
-              
+
               await resident.save();
               console.log(`[Auto-Bill] Charged ${resident.name} ₹${resident.rent} for ${monthYearId}`);
             }
@@ -345,7 +345,7 @@ async function startServer() {
       res.status(201).json(resident);
     } catch (err: any) {
       console.error('Error creating resident:', err);
-      res.status(400).json({ 
+      res.status(400).json({
         error: 'Failed to create resident',
         details: err.message,
         errors: err.errors
@@ -371,12 +371,12 @@ async function startServer() {
     try {
       const id = req.params.id;
       const resident = await Resident.findOne({ $or: [{ id: id }, { _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }] });
-      
+
       if (resident) {
         // 1. Delete corresponding User record to revoke login immediately
         if (resident.email) {
-          await User.findOneAndDelete({ 
-            email: resident.email.toLowerCase().trim(), 
+          await User.findOneAndDelete({
+            email: resident.email.toLowerCase().trim(),
             role: UserRole.RESIDENT,
             ownerId: resident.ownerId
           });
@@ -384,7 +384,7 @@ async function startServer() {
         // 2. Delete all associated data for this resident
         await Payment.deleteMany({ residentId: resident.id || resident._id.toString() });
         await Complaint.deleteMany({ residentId: resident.id || resident._id.toString() });
-        
+
         // 3. Delete the resident record itself
         await Resident.findByIdAndDelete(resident._id);
       }
@@ -416,10 +416,10 @@ async function startServer() {
       res.status(201).json(unit);
     } catch (err: any) {
       console.error('Error creating unit:', err);
-      res.status(400).json({ 
-        error: 'Failed to create unit', 
+      res.status(400).json({
+        error: 'Failed to create unit',
         details: err.message,
-        errors: err.errors 
+        errors: err.errors
       });
     }
   });
@@ -466,25 +466,25 @@ async function startServer() {
       console.log('Creating staff with data:', req.body);
       const staff = new Staff(req.body);
       await staff.save();
-      
+
       // Also update the corresponding User record if it exists
       if (staff.email) {
         await User.findOneAndUpdate(
           { email: staff.email.toLowerCase().trim(), role: UserRole.STAFF, ownerId: staff.ownerId },
-          { 
-            canCollectCash: req.body.canCollectCash, 
+          {
+            canCollectCash: req.body.canCollectCash,
             canPostAnnouncements: req.body.canPostAnnouncements,
             canAddExpenses: req.body.canAddExpenses,
-            category: req.body.category 
+            category: req.body.category
           },
           { new: true }
         );
       }
-      
+
       res.status(201).json(staff);
     } catch (err: any) {
       console.error('Error creating staff:', err);
-      res.status(400).json({ 
+      res.status(400).json({
         error: 'Failed to create staff',
         details: err.message,
         errors: err.errors
@@ -500,21 +500,21 @@ async function startServer() {
         req.body,
         { new: true }
       );
-      
+
       // Also update the corresponding User record if it exists
       if (staff && staff.email) {
         await User.findOneAndUpdate(
           { email: staff.email.toLowerCase().trim(), role: UserRole.STAFF, ownerId: staff.ownerId },
-          { 
-            canCollectCash: req.body.canCollectCash, 
-            canPostAnnouncements: req.body.canPostAnnouncements, 
+          {
+            canCollectCash: req.body.canCollectCash,
+            canPostAnnouncements: req.body.canPostAnnouncements,
             canAddExpenses: req.body.canAddExpenses,
-            category: req.body.category 
+            category: req.body.category
           },
           { new: true }
         );
       }
-      
+
       res.json(staff);
     } catch (err) {
       res.status(400).json({ error: 'Failed to update staff' });
@@ -525,10 +525,10 @@ async function startServer() {
     try {
       const id = req.params.id;
       // Find staff by id or _id
-      const filter = mongoose.Types.ObjectId.isValid(id) 
+      const filter = mongoose.Types.ObjectId.isValid(id)
         ? { $or: [{ id: id }, { _id: id }] }
         : { id: id };
-        
+
       const staff = await Staff.findOne(filter);
 
       if (!staff) {
@@ -537,12 +537,12 @@ async function startServer() {
 
       // 1. Delete corresponding User record to revoke login immediately
       if (staff.email) {
-        const user = await User.findOneAndDelete({ 
-          email: staff.email.toLowerCase().trim(), 
+        const user = await User.findOneAndDelete({
+          email: staff.email.toLowerCase().trim(),
           role: UserRole.STAFF,
           ownerId: staff.ownerId
         });
-        
+
         // 2. Remove this staff member from all assigned properties
         if (user) {
           const userIdStr = user.id || user._id.toString();
@@ -552,10 +552,10 @@ async function startServer() {
           );
         }
       }
-      
+
       // 3. Delete the staff record itself
       await Staff.deleteOne({ _id: staff._id });
-      
+
       res.json({ success: true });
     } catch (err) {
       console.error('Delete staff error:', err);
@@ -586,7 +586,7 @@ async function startServer() {
       res.status(201).json(complaint);
     } catch (err: any) {
       console.error('Error creating complaint:', err);
-      res.status(400).json({ 
+      res.status(400).json({
         error: 'Failed to create complaint',
         details: err.message,
         errors: err.errors
@@ -643,7 +643,7 @@ async function startServer() {
       res.status(201).json(expense);
     } catch (err: any) {
       console.error('Error creating expense:', err);
-      res.status(400).json({ 
+      res.status(400).json({
         error: 'Failed to create expense',
         details: err.message,
         errors: err.errors
@@ -675,7 +675,7 @@ async function startServer() {
       res.status(201).json(payment);
     } catch (err: any) {
       console.error('Error creating payment:', err);
-      res.status(400).json({ 
+      res.status(400).json({
         error: 'Failed to create payment',
         details: err.message,
         errors: err.errors
@@ -686,7 +686,7 @@ async function startServer() {
   app.post('/api/payments/direct', async (req, res) => {
     try {
       const { ownerId, residentId, propertyId, amount, collectorId, collectorName, description } = req.body;
-      
+
       const payment = new Payment({
         ownerId,
         residentId,
@@ -737,7 +737,7 @@ async function startServer() {
   app.post('/api/payments/pending', async (req, res) => {
     try {
       const { ownerId, residentId, propertyId, amount, collectorId, collectorName, initiatorId, initiatorRole, otp } = req.body;
-      
+
       // Ensure only one pending payment per resident
       await PendingPayment.deleteMany({ residentId });
 
@@ -769,7 +769,7 @@ async function startServer() {
     try {
       // Clean up expired payments first
       await PendingPayment.deleteMany({ residentId: req.params.residentId, expiresAt: { $lt: new Date() } });
-      
+
       const pending = await PendingPayment.find({ residentId: req.params.residentId });
       res.json(pending);
     } catch (err: any) {
@@ -792,13 +792,13 @@ async function startServer() {
   app.post('/api/payments/verify', async (req, res) => {
     try {
       const { residentId, otp } = req.body;
-      
+
       // Find pending payment where OTP matches
-      const pending = await PendingPayment.findOne({ 
-        residentId, 
+      const pending = await PendingPayment.findOne({
+        residentId,
         otp
       });
-      
+
       if (!pending) {
         return res.status(400).json({ error: 'Invalid OTP or no pending payment found' });
       }
@@ -904,15 +904,15 @@ async function startServer() {
     try {
       const id = req.params.id;
       let update;
-      
+
       if (mongoose.Types.ObjectId.isValid(id)) {
-        update = await HostelUpdate.findOneAndDelete({ 
-          $or: [{ _id: id }, { id: id }] 
+        update = await HostelUpdate.findOneAndDelete({
+          $or: [{ _id: id }, { id: id }]
         });
       } else {
         update = await HostelUpdate.findOneAndDelete({ id: id });
       }
-      
+
       if (!update) {
         // Fallback: try direct findByIdAndDelete if id looks like a valid ObjectId
         if (mongoose.Types.ObjectId.isValid(id)) {
@@ -933,15 +933,15 @@ async function startServer() {
     try {
       const id = req.params.id;
       const { password } = req.body;
-      const user = await User.findOne({ 
+      const user = await User.findOne({
         $or: [
-          { id: id }, 
+          { id: id },
           { email: id.toLowerCase().trim() },
           { _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }
-        ] 
+        ]
       });
       if (!user) return res.status(404).json({ error: 'User not found' });
-      
+
       user.password = password;
       await user.save();
       res.json({ success: true, message: 'Password updated successfully' });
@@ -965,23 +965,23 @@ async function startServer() {
   });
 
   app.put('/api/meal-plans', async (req, res) => {
-    const { 
-      ownerId, propertyId, day, 
+    const {
+      ownerId, propertyId, day,
       breakfast, breakfastStart, breakfastEnd,
       lunch, lunchStart, lunchEnd,
       snacks, snacksStart, snacksEnd,
-      dinner, dinnerStart, dinnerEnd 
+      dinner, dinnerStart, dinnerEnd
     } = req.body;
     try {
       const plan = await MealPlan.findOneAndUpdate(
         { propertyId, day },
-        { 
-          ownerId, propertyId, day, 
+        {
+          ownerId, propertyId, day,
           breakfast, breakfastStart, breakfastEnd,
           lunch, lunchStart, lunchEnd,
           snacks, snacksStart, snacksEnd,
           dinner, dinnerStart, dinnerEnd,
-          updatedAt: new Date() 
+          updatedAt: new Date()
         },
         { upsert: true, new: true }
       );
@@ -1027,10 +1027,10 @@ async function startServer() {
       const updates = req.body;
 
       // Find user first for validation
-      const user = await User.findOne({ 
-        $or: [{ id: id }, { _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }] 
+      const user = await User.findOne({
+        $or: [{ id: id }, { _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }]
       });
-      
+
       if (!user) return res.status(404).json({ error: 'User not found' });
 
       // If user is OWNER and is updating acceptedPaymentMethods, validate against PlanConfig
@@ -1040,8 +1040,8 @@ async function startServer() {
         if (planConfig) {
           const disallowed = updates.acceptedPaymentMethods.filter((method: string) => !planConfig.allowedPaymentMethods.includes(method));
           if (disallowed.length > 0) {
-            return res.status(403).json({ 
-              error: `Payment methods ${disallowed.join(', ')} are not allowed for your ${updates.plan || user.plan} plan.` 
+            return res.status(403).json({
+              error: `Payment methods ${disallowed.join(', ')} are not allowed for your ${updates.plan || user.plan} plan.`
             });
           }
         }
@@ -1058,24 +1058,24 @@ async function startServer() {
   app.post('/api/phonepe/create-order', async (req, res) => {
     try {
       const { amount, residentId, propertyId, ownerId } = req.body;
-      
-      const query = mongoose.Types.ObjectId.isValid(ownerId) 
+
+      const query = mongoose.Types.ObjectId.isValid(ownerId)
         ? { $or: [{ id: ownerId }, { _id: ownerId }] }
         : { id: ownerId };
-        
+
       const owner = await User.findOne(query);
-      
+
       // Priority: 1. Environment Secrets (Developer/Global), 2. Database (User Settings)
       const merchantId = process.env.VITE_PHONEPE_MERCHANT_ID || owner.phonepeMerchantId;
       const saltKey = (process.env.VITE_PHONEPE_SALT_KEY || owner.phonepeClientId || '').trim();
       const saltIndex = (process.env.VITE_PHONEPE_SALT_INDEX || owner.phonepeClientSecret || '1').trim();
-      
+
       if (!merchantId || !saltKey) {
         return res.status(400).json({ error: 'PhonePe not configured. Please set credentials in Secrets or Settings.' });
       }
 
       const merchantTransactionId = `PP${Date.now()}${Math.floor(Math.random() * 1000)}`;
-      
+
       const payload = {
         merchantId: merchantId,
         merchantTransactionId: merchantTransactionId,
@@ -1094,7 +1094,7 @@ async function startServer() {
       // PGTESTPAYUAT is the generic sandbox account.
       // M22... is your specific merchant ID prefix which often belongs to the Sandbox/UAT environment.
       const isSandboxAccount = merchantId === 'PGTESTPAYUAT' || merchantId.includes('M22HHI4UCQ4AX');
-      
+
       const phonepeUrl = isSandboxAccount
         ? 'https://api-preprod.phonepe.com/apis/pg-sandbox/pg/v1/pay'
         : 'https://api.phonepe.com/apis/hermes/pg/v1/pay';
@@ -1104,7 +1104,7 @@ async function startServer() {
       const apiPathForChecksum = "/pg/v1/pay";
 
       const base64Payload = Buffer.from(JSON.stringify(payload)).toString('base64');
-      
+
       // PhonePe Standard V1 Checksum logic
       const checksumVal = base64Payload + apiPathForChecksum + saltKey;
       const sha256 = crypto.createHash('sha256').update(checksumVal).digest('hex');
@@ -1114,7 +1114,7 @@ async function startServer() {
       try {
         console.log(`[PhonePe] Routing to ${isSandboxAccount ? 'SANDBOX' : 'PRODUCTION/HERMES'} endpoint`);
         console.log(`[PhonePe] Merchant ID: ${merchantId}`);
-        
+
         const response = await fetch(phonepeUrl, {
           method: 'POST',
           headers: {
@@ -1130,7 +1130,7 @@ async function startServer() {
         if (!response.ok || !contentType || !contentType.includes('application/json')) {
           const text = await response.text();
           console.error(`[PhonePe] API HTTP Error ${response.status}:`, text);
-          
+
           if (text.includes('KEY_NOT_CONFIGURED')) {
             throw new Error('KEY_NOT_CONFIGURED: The Salt Key provided does not match this Merchant ID or Environment (Sandbox vs Production).');
           }
@@ -1146,7 +1146,7 @@ async function startServer() {
             merchantTransactionId
           });
         }
-        
+
         console.warn('PhonePe API rejected:', resData);
         phonepeError = resData.message || 'PhonePe payment initiation failed';
       } catch (e: any) {
@@ -1156,7 +1156,7 @@ async function startServer() {
 
       // Fallback to simulation if credentials are known test ones OR if the real API fails
       const isTestCreds = merchantId === 'PGTESTPAYUAT' || merchantId?.includes('M22HHI4UCQ4AX');
-      
+
       if (isTestCreds || phonepeError) {
         console.log(`[PhonePe] Falling back to Mock Simulation (isTestCreds: ${isTestCreds}, error: ${phonepeError})`);
         return res.json({
@@ -1166,9 +1166,9 @@ async function startServer() {
         });
       }
 
-      res.status(400).json({ 
-        error: phonepeError || 'Failed to initiate real PhonePe payment', 
-        details: phonepeError 
+      res.status(400).json({
+        error: phonepeError || 'Failed to initiate real PhonePe payment',
+        details: phonepeError
       });
     } catch (err: any) {
       console.error('PhonePe Error:', err);
@@ -1179,7 +1179,7 @@ async function startServer() {
   app.post('/api/phonepe/callback', async (req, res) => {
     try {
       let callbackData: any;
-      
+
       if (req.body.response) {
         // Real PhonePe encoded response
         const decoded = JSON.parse(Buffer.from(req.body.response, 'base64').toString('utf-8'));
@@ -1190,22 +1190,22 @@ async function startServer() {
         callbackData = req.body;
       }
 
-      const { 
+      const {
         merchantTransactionId: transactionId,
         code,
-        amount, 
+        amount,
         merchantId,
       } = callbackData;
 
       const status = (code === 'PAYMENT_SUCCESS' || code === 'SUCCESS' || callbackData.status === 'SUCCESS') ? 'SUCCESS' : 'FAILED';
-      
+
       // Extract metadata from query if missing in body (legacy support)
       const residentId = callbackData.merchantUserId || req.query.resId as string;
       const ownerId = req.query.ownerId as string;
       const propertyId = req.query.propId as string;
-      
+
       console.log(`✅ PhonePe Processing Callback: ${transactionId} - Status: ${status}`);
-      
+
       if (status === 'SUCCESS') {
         const dateStr = new Date().toLocaleString('en-IN', {
           day: '2-digit',
@@ -1233,8 +1233,8 @@ async function startServer() {
         });
 
         await newPayment.save();
-        
-        const resQuery = mongoose.Types.ObjectId.isValid(residentId) 
+
+        const resQuery = mongoose.Types.ObjectId.isValid(residentId)
           ? { $or: [{ id: residentId }, { _id: residentId }] }
           : { id: residentId };
 
@@ -1254,14 +1254,14 @@ async function startServer() {
           await resident.save();
         }
       }
-      
+
       res.json({ success: true });
     } catch (err) {
       console.error('Callback error:', err);
       res.status(500).json({ error: 'Callback processing failed' });
     }
   });
-  
+
   // Razorpay Integration
   let razorpay: any = null;
   const getRazorpay = () => {
@@ -1301,7 +1301,7 @@ async function startServer() {
     try {
       const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
       const key_secret = process.env.RAZORPAY_KEY_SECRET;
-      
+
       if (!key_secret) {
         return res.status(500).json({ error: 'Razorpay secret not configured' });
       }
@@ -1338,7 +1338,7 @@ async function startServer() {
       if (ownerId) query.ownerId = ownerId;
       if (propertyId) query.propertyId = propertyId;
       const items = await InventoryItem.find(query).sort({ lastUpdated: -1 });
-      
+
       // Seed initial items if empty and ownerId + propertyId are provided
       if (items.length === 0 && ownerId && propertyId) {
         const seedItems = [
@@ -1350,7 +1350,7 @@ async function startServer() {
           { name: 'Onions', category: 'Vegetables', quantity: 30, unit: 'Kgs', status: 'In Stock' },
           { name: 'Bed Sheets', category: 'Linen', quantity: 25, unit: 'Units', status: 'In Stock' }
         ].map(item => ({ ...item, ownerId, propertyId }));
-        
+
         await InventoryItem.insertMany(seedItems);
         const seededItems = await InventoryItem.find(query).sort({ lastUpdated: -1 });
         return res.json(seededItems);
@@ -1456,7 +1456,7 @@ async function startServer() {
   } else {
     const distPath = path.join(process.cwd(), 'dist');
     app.use(express.static(distPath));
-    app.get('*', (req, res) => {
+    app.get('(.*)', (req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
